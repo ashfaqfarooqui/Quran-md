@@ -70,3 +70,7 @@
 /* Ibn Kathir notes: ayah-range headings like the Quran notes */
 .tafsir h1 { font-size: 1.1em; margin-top: 1.6em; border-bottom: 1px solid var(--background-modifier-border); }
 .tafsir blockquote { font-style: italic; }
+
+/* Local ayah audio (--local-audio): a slim player above the Arabic text */
+.callout[data-callout="ayah"] audio { width: 100%; height: 2em; direction: ltr; }
+.callout[data-callout="ayah"] .internal-embed.media-embed { display: block; margin-bottom: 0.3em; }

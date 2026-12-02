@@ -22,8 +22,13 @@ Asad comes from alquran.cloud even when QUL has it: the QUL text is the same sca
 and drops "Sad." from 7:1. Its mismatched brackets "(word]" and stray "_" are
 fixed. The transliteration comes from alquran.cloud because it is easier to read.
 
+Audio (Mishary Rashid Alafasy, everyayah.com)
+  By default each ayah links to the recitation online. With --local-audio every
+  ayah is downloaded once into <out>/Audio/<surah>/ (64 kbps, or --audio-kbps 128)
+  and embedded in the note, so it plays offline. Files already there are skipped.
+
 Usage
-  python quran_md/generateQuran.py --out PATH [--qul DIR] [--force] [--cache DIR]
+  python quran_md/generateQuran.py --out PATH [--qul DIR] [--local-audio] [--force] [--cache DIR]
 Without --force, files that already exist and would change are listed, not written.
 """
 
@@ -35,6 +40,7 @@ import re
 import sqlite3
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
@@ -61,7 +67,8 @@ THEMES = "ayah-themes*.db"
 TAFSIR_FOLDER = "Tafsir Ibn Kathir"
 
 # Mishary Rashid Alafasy
-AYAH_AUDIO = "https://everyayah.com/data/Alafasy_128kbps/{s:03d}{a:03d}.mp3"
+AYAH_AUDIO = "https://everyayah.com/data/Alafasy_{kbps}kbps/{s:03d}{a:03d}.mp3"
+AUDIO_FILE = "alafasy{kbps}-{s:03d}{a:03d}.mp3"  # local copies: <out>/Audio/<surah>/<file>
 SURAH_AUDIO = "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/{s:03d}.mp3"
 ARABIC_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 
@@ -271,7 +278,7 @@ def ayah_range(first, last):
     return str(first) if first == last else f"{first}–{last}"
 
 
-def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah):
+def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah, audio_kbps=None):
     n = meta["number"]
     name = names[n]
     verses = info["verses"]
@@ -316,10 +323,15 @@ def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah):
         arabic = one_line(texts["ar"][key])
         if not re.search(r"[٠-٩]$", arabic):  # ayah-end marker; the Hafs font draws it as the ornament
             arabic += " " + str(a).translate(ARABIC_DIGITS)
-        title = f"{a} · [▶ Alafasy]({AYAH_AUDIO.format(s=n, a=a)})"
+        title = str(a)
+        if not audio_kbps:
+            title += f" · [▶ Alafasy]({AYAH_AUDIO.format(kbps=128, s=n, a=a)})"
         if a in tafsir_heading:
             title += f" · [[{name} (Ibn Kathir)#{tafsir_heading[a]}|Ibn Kathir]]"
-        out += [f"> [!ayah] {title}", f"> {arabic}", "", f"^ar-{n}-{a}", ""]
+        out += [f"> [!ayah] {title}"]
+        if audio_kbps:
+            out += [f"> ![[{AUDIO_FILE.format(kbps=audio_kbps, s=n, a=a)}]]", ">"]
+        out += [f"> {arabic}", "", f"^ar-{n}-{a}", ""]
         out += [f"*{one_line(texts['trans'][key])}* ^trans-{n}-{a}", ""]
         for prefix, label in TRANSLATIONS:
             out += [f"**{label}:** {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
@@ -402,6 +414,42 @@ cssclasses:
 """
 
 
+def download_audio(folder, kbps, counts, workers=8):
+    """Download every ayah recitation that is not in folder yet. Returns the failures."""
+    todo = [(s, a) for s, c in counts.items() for a in range(1, c + 1)
+            if not (folder / f"{s:03d}" / AUDIO_FILE.format(kbps=kbps, s=s, a=a)).is_file()]
+    print(f"audio: {len(todo)} of {sum(counts.values())} ayahs to download ({kbps} kbps) into {folder}")
+
+    def get(key):
+        s, a = key
+        url = AYAH_AUDIO.format(kbps=kbps, s=s, a=a)
+        path = folder / f"{s:03d}" / AUDIO_FILE.format(kbps=kbps, s=s, a=a)
+        for attempt in range(3):
+            try:
+                with urlopen(Request(url, headers={"User-Agent": "quran-md"}), timeout=60) as r:
+                    data = r.read()
+                if not (data[:3] == b"ID3" or data[:1] == b"\xff"):
+                    return f"{url}: not an MP3"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part = path.with_suffix(".part")
+                part.write_bytes(data)
+                part.replace(path)
+                return None
+            except OSError as e:
+                if attempt == 2:
+                    return f"{url}: {e}"
+                time.sleep(2 * (attempt + 1))
+
+    failed = []
+    with ThreadPoolExecutor(workers) as pool:
+        for i, err in enumerate(pool.map(get, todo), 1):
+            if err:
+                failed.append(err)
+            if i % 500 == 0:
+                print(f"  {i}/{len(todo)}", flush=True)
+    return failed
+
+
 def vault_path(folder):
     """Path of folder relative to the vault root (the parent that holds .obsidian)."""
     folder = folder.resolve()
@@ -417,6 +465,11 @@ def main(argv=None):
     p.add_argument("--tafsir-out", help=f"Ibn Kathir folder (default: <out>/../{TAFSIR_FOLDER})")
     p.add_argument("--force", action="store_true", help="overwrite files that changed")
     p.add_argument("--cache", help="folder to cache downloads in")
+    p.add_argument("--local-audio", action="store_true",
+                   help="download every ayah recitation into <out>/Audio and embed the local files "
+                        "(leave out to link to everyayah.com instead)")
+    p.add_argument("--audio-kbps", type=int, choices=[64, 128], default=64,
+                   help="bitrate of the local audio (default 64: about 0.85 GB; 128: about 1.7 GB)")
     p.add_argument("--qul", help="folder with QUL downloads, zipped or not (see Sources above)")
     args = p.parse_args(argv)
     out = Path(args.out).expanduser()
@@ -449,12 +502,21 @@ def main(argv=None):
     if len(metas) != 114 or errors:
         sys.exit("sources disagree:\n  " + "\n  ".join(errors or ["surah count != 114"]))
 
+    audio_kbps = args.audio_kbps if args.local_audio else None
+    if audio_kbps:
+        failed = download_audio(out / "Audio", audio_kbps, {m["number"]: m["numberOfAyahs"] for m in metas})
+        if failed:
+            sys.exit(f"{len(failed)} audio downloads failed; run again to retry (notes not written):\n  "
+                     + "\n  ".join(failed[:20]))
+    elif (out / "Audio").is_dir():
+        print(f"note: {out / 'Audio'} has local audio, but --local-audio is off, so the notes link to the web")
+
     bismillah = re.sub(r"\s*[٠-٩]+$", "", texts["ar"][(1, 1)])
     names = {m["number"]: f"{m['number']}-{m['englishName']}" for m in metas}
     files = {}
     for m, i in zip(metas, infos):
         n = m["number"]
-        fname, body = surah_note(m, i, texts, themes, ibn_kathir.get(n, []), names, bismillah)
+        fname, body = surah_note(m, i, texts, themes, ibn_kathir.get(n, []), names, bismillah, audio_kbps)
         files[out / fname] = body
         if ibn_kathir:
             fname, body = tafsir_note(n, names, ibn_kathir[n])

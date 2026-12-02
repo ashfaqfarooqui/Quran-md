@@ -31,6 +31,14 @@ The Ibn Kathir notes go to `<out>/../Tafsir Ibn Kathir/` (change this with
 `--tafsir-out`). The output folder must be inside an Obsidian vault, because the
 index uses the folder's path in the vault.
 
+`--local-audio` downloads Mishary Rashid Alafasy's recitation of every ayah
+from [everyayah.com](https://everyayah.com) into `<out>/Audio/<surah>/`
+(`alafasy64-036001.mp3`) and embeds it in the ayah box, so it plays offline.
+The default is 64 kbps, about 0.85 GB; `--audio-kbps 128` is about 1.7 GB. Files
+already there are not downloaded again, and if a download fails, no notes are
+written, so you can run the command again. Without `--local-audio`, the notes
+link to the recitation online and the downloaded files are left where they are.
+
 Existing files that would change are listed and left alone. Add `--force`
 to overwrite them. The generated files are not committed to this repository.
 
@@ -45,7 +53,7 @@ and turn it on in Settings → Appearance → CSS snippets.
   Ibn Kathir explains ayahs in groups, so its headings are ranges (`# 1–7`).
 - At the first ayah of each QUL theme there is a `[!theme]` callout with the
   theme and its ayah range.
-- Each ayah has a link to Mishary Rashid Alafasy's recitation
+- Each ayah has a link to Mishary Rashid Alafasy's recitation, or a local player with `--local-audio`
   ([everyayah.com](https://everyayah.com)) and to its Ibn Kathir section. Each
   surah has an audio player for the full surah
   ([quranicaudio.com](https://quranicaudio.com)).
