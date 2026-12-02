@@ -1,22 +1,26 @@
-"""Generate one Obsidian note per surah of the Quran.
+"""Generate one Obsidian note per surah of the Quran, plus Ibn Kathir tafsir notes.
 
 Each ayah gets:
   # <ayah>                      heading, so [[36-Yaseen#5|Q36:5]] links work
-  > [!ayah] Arabic text         Uthmani Hafs text, block ID ^ar-<surah>-<ayah>
-  transliteration and four translations, each a paragraph with its own block ID:
-  ^trans-36-1, ^asad-36-1, ^pickthall-36-1, ^haleem-36-1, ^arberry-36-1
+  > [!theme]                    QUL ayah theme, at the first ayah of each theme
+  > [!ayah] Arabic text         QPC Hafs text, block ID ^ar-<surah>-<ayah>,
+                                with links to the Alafasy recitation and Ibn Kathir
+  transliteration and five translations, each a paragraph with its own block ID:
+  ^trans-36-1, ^asad-36-1, ^pickthall-36-1, ^haleem-36-1, ^arberry-36-1, ^yusufali-36-1
+  > [!tafsir]- Jalalayn         folded, block ID ^jalalayn-<surah>-<ayah>
 
-Sources (first match wins)
+Sources (first one found wins, per edition)
   QUL (--qul DIR)   Files downloaded by hand from https://qul.tarteel.ai/resources
-                    (needs a free account), saved as asad.json, pickthall.json,
-                    haleem.json, arberry.json, arabic.json, transliteration.json.
-                    Any file that is missing falls back to the sources below.
-  alquran.cloud     Asad, Pickthall, Arberry, transliteration, surah names
-  fawazahmed0       Arabic (KFGQPC Uthmani Hafs), Abdel Haleem, juz/page/sajda data
+                    (needs a free account). DIR may hold the .zip files as
+                    downloaded or the extracted files; names are matched by pattern
+                    (see SOURCES). Without them the online sources below are used,
+                    and Jalalayn, Ibn Kathir and the themes are left out.
+  alquran.cloud     Asad, transliteration, surah names (and fallbacks)
+  fawazahmed0       juz data, Arabic names (and fallbacks)
                     (https://github.com/fawazahmed0/quran-api)
-fawazahmed0 drops verse-final punctuation, so it is used only where alquran.cloud
-has no equivalent. alquran.cloud's Arabic prepends the Bismillah to ayah 1,
-so it is not used for Arabic.
+Asad comes from alquran.cloud even when QUL has it: the QUL text is the same scan
+and drops "Sad." from 7:1. Its mismatched brackets "(word]" and stray "_" are
+fixed. The transliteration comes from alquran.cloud because it is easier to read.
 
 Usage
   python quran_md/generateQuran.py --out PATH [--qul DIR] [--force] [--cache DIR]
@@ -24,32 +28,42 @@ Without --force, files that already exist and would change are listed, not writt
 """
 
 import argparse
+import fnmatch
+import html
 import json
 import re
+import sqlite3
 import sys
 import time
+import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 ALQURAN = "https://api.alquran.cloud/v1"
 FAWAZ = "https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1"
 
-# (block-id prefix, label, source, edition)
-TRANSLATIONS = [
-    ("asad", "Asad", "alquran", "en.asad"),
-    ("pickthall", "Pickthall", "alquran", "en.pickthall"),
-    ("haleem", "Abdel Haleem", "fawaz", "eng-abdelhaleem"),
-    ("arberry", "Arberry", "alquran", "en.arberry"),
-]
-TRANSLITERATION = ("trans", "alquran", "en.transliteration")
-QUL_FILES = {"asad": "asad", "pickthall": "pickthall", "haleem": "haleem",
-             "arberry": "arberry", "ar": "arabic", "trans": "transliteration"}
+# block-id prefix -> sources in order of preference: ("qul", file pattern) or (site, edition)
+SOURCES = {
+    "ar": [("qul", "qpc-hafs*.json"), ("fawaz", "ara-quranuthmanihaf")],
+    "trans": [("alquran", "en.transliteration")],
+    "asad": [("alquran", "en.asad")],
+    "pickthall": [("qul", "*pickthall*.json"), ("alquran", "en.pickthall")],
+    "haleem": [("qul", "*haleem*.json"), ("fawaz", "eng-abdelhaleem")],
+    "arberry": [("qul", "*arberry*.json"), ("alquran", "en.arberry")],
+    "yusufali": [("qul", "*yusufali*.json"), ("alquran", "en.yusufali")],
+    "jalalayn": [("qul", "*jalalayn*.json")],
+}
+TRANSLATIONS = [("asad", "Asad"), ("pickthall", "Pickthall"), ("haleem", "Abdel Haleem"),
+                ("arberry", "Arberry"), ("yusufali", "Yusuf Ali")]
+IBN_KATHIR = "*kathir*.json"
+THEMES = "ayah-themes*.db"
+TAFSIR_FOLDER = "Tafsir Ibn Kathir"
 
 # Mishary Rashid Alafasy
 AYAH_AUDIO = "https://everyayah.com/data/Alafasy_128kbps/{s:03d}{a:03d}.mp3"
 SURAH_AUDIO = "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/{s:03d}.mp3"
 ARABIC_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-ARABIC = ("ar", "fawaz", "ara-quranuthmanihaf")
 
 
 def fetch_json(url, cache=None, tries=3):
@@ -73,7 +87,7 @@ def fetch_json(url, cache=None, tries=3):
     return json.loads(raw)
 
 
-def load_edition(source, edition, cache):
+def load_online(source, edition, cache):
     """Return {(surah, ayah): text}."""
     if source == "alquran":
         data = fetch_json(f"{ALQURAN}/quran/{edition}", cache)["data"]["surahs"]
@@ -83,16 +97,35 @@ def load_edition(source, edition, cache):
     return {(v["chapter"], v["verse"]): v["text"].strip() for v in data}
 
 
+def find_qul(folder, pattern):
+    """Return (name, bytes) of the one file in folder matching pattern, looking
+    inside .zip files too, or None."""
+    if not folder:
+        return None
+    hits = {}
+    for f in sorted(Path(folder).expanduser().rglob("*")):
+        if f.is_file() and fnmatch.fnmatch(f.name, pattern):
+            hits.setdefault(f.name, lambda f=f: f.read_bytes())
+        elif f.suffix == ".zip":
+            with zipfile.ZipFile(f) as z:
+                for m in z.namelist():
+                    if fnmatch.fnmatch(Path(m).name, pattern):
+                        hits.setdefault(Path(m).name, lambda f=f, m=m: zipfile.ZipFile(f).read(m))
+    if len(hits) > 1:
+        raise SystemExit(f"{folder}: several files match {pattern}: {', '.join(hits)}")
+    return next(((name, read()) for name, read in hits.items()), None)
+
+
 def strip_html(text):
     text = re.sub(r"<sup[^>]*>.*?</sup>", "", text)  # footnote markers
-    return re.sub(r"<[^>]+>", "", text)
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
-def load_qul(path):
+def load_qul(name, raw):
     """Read a QUL JSON download. Accepts the documented shapes:
-    {"36:1": "text"} or {"36:1": {"t": "text", ...}}, a list of rows with
+    {"36:1": "text"} or {"36:1": {"t"|"text": "text", ...}}, a list of rows with
     verse_key/ayah_key and text, or {"36": {"1": ...}}."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(raw)
     out = {}
 
     def put(key, val):
@@ -116,7 +149,113 @@ def load_qul(path):
             key = row.get("verse_key") or row.get("ayah_key") or f"{row['sura']}:{row['ayah']}"
             put(key, row)
     if len(out) != 6236:
-        raise SystemExit(f"{path}: expected 6236 ayahs, found {len(out)}; unknown QUL format?")
+        raise SystemExit(f"{name}: expected 6236 ayahs, found {len(out)}; unknown QUL format?")
+    return out
+
+
+def fix_asad(t):
+    """Scanning errors in the Asad text: "(word]" and "[word)" for "[word]", stray "_"."""
+    t = re.sub(r"\(([^()\[\]]*)\]", r"[\1]", t)
+    t = re.sub(r"\[([^()\[\]]*)\)", r"[\1]", t)
+    return re.sub(r"\s*_\s*", " ", t)
+
+
+def fix_spacing(t):
+    """"Watchful.Neither" -> "Watchful. Neither" (missing space after a sentence)."""
+    return re.sub(r"([a-z][.;:!?])([A-Z])", r"\1 \2", t)
+
+
+FIXES = {"asad": fix_asad, "haleem": fix_spacing}
+
+
+def load_texts(qul, cache):
+    texts = {}
+    for prefix, sources in SOURCES.items():
+        for source, what in sources:
+            if source == "qul":
+                found = find_qul(qul, what)
+                if not found:
+                    continue
+                texts[prefix] = load_qul(*found)
+                print(f"{prefix}: QUL {found[0]}")
+            else:
+                texts[prefix] = load_online(source, what, cache)
+                print(f"{prefix}: {source} {what}")
+            break
+        if prefix in FIXES and prefix in texts:
+            fixed = {k: FIXES[prefix](v) for k, v in texts[prefix].items()}
+            print(f"  {sum(fixed[k] != texts[prefix][k] for k in fixed)} ayahs corrected")
+            texts[prefix] = fixed
+    return texts
+
+
+def load_themes(qul):
+    """Return {(surah, first ayah): (last ayah, theme)}. The QUL file lists each row twice."""
+    found = find_qul(qul, THEMES)
+    if not found:
+        return {}
+    db = sqlite3.connect(":memory:")
+    db.deserialize(found[1])
+    rows = set(db.execute("select surah_number, ayah_from, ayah_to, theme from themes"))
+    print(f"themes: QUL {found[0]} ({len(rows)} themes)")
+    return {(s, a): (b, one_line(t)) for s, a, b, t in rows}
+
+
+class TafsirHTML(HTMLParser):
+    """Ibn Kathir HTML -> Markdown blocks: headings, verse translations, paragraphs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks, self.buf, self.kind = [], [], "p"
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("p", "div", "h2", "h3"):
+            self.flush()
+            cls = dict(attrs).get("class") or ""
+            self.kind = "h" if tag in ("h2", "h3") else "tr" if "translation" in cls else "p"
+
+    def handle_endtag(self, tag):
+        if tag in ("p", "div", "h2", "h3"):
+            self.flush()
+
+    def handle_data(self, data):
+        self.buf.append(data)
+
+    def flush(self):
+        text = one_line("".join(self.buf)).replace("<", "&lt;")
+        self.buf = []
+        if text:
+            if self.kind != "h" and re.match(r"[#>*+-]|\d+[.)]\s", text):
+                text = "\\" + text
+            self.blocks.append({"h": "## ", "tr": "> ", "p": ""}[self.kind] + text)
+        self.kind = "p"
+
+
+def tafsir_markdown(raw):
+    parser = TafsirHTML()
+    parser.feed(raw)
+    parser.flush()
+    return "\n\n".join(parser.blocks)
+
+
+def load_ibn_kathir(qul):
+    """Return {surah: [(first, last, markdown)]}. QUL gives one entry per group of
+    ayahs; the other ayahs of the group point to the first one."""
+    found = find_qul(qul, IBN_KATHIR)
+    if not found:
+        return {}
+    data = json.loads(found[1])
+    out = {}
+    for key, v in data.items():
+        if isinstance(v, str):
+            continue
+        keys = v.get("ayah_keys") or [key]
+        s, first = (int(x) for x in keys[0].split(":"))
+        last = int(keys[-1].split(":")[1])
+        out.setdefault(s, []).append((first, last, tafsir_markdown(v["text"])))
+    for groups in out.values():
+        groups.sort()
+    print(f"ibn kathir: QUL {found[0]}")
     return out
 
 
@@ -128,11 +267,16 @@ def yaml_str(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def surah_note(meta, info, texts, prev_name, next_name, bismillah):
+def ayah_range(first, last):
+    return str(first) if first == last else f"{first}–{last}"
+
+
+def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah):
     n = meta["number"]
-    name = f"{n}-{meta['englishName']}"
+    name = names[n]
     verses = info["verses"]
     juzs = sorted({v["juz"] for v in verses})
+    tafsir_heading = {a: ayah_range(f, l) for f, l, _ in tafsir_groups for a in range(f, l + 1)}
     out = [
         "---",
         "aliases:",
@@ -149,7 +293,7 @@ def surah_note(meta, info, texts, prev_name, next_name, bismillah):
         "  - quran",
         "---",
         "",
-        f"<< [[{prev_name}]] · [[__Quran|Index]] · [[{next_name}]] >>",
+        f"<< [[{names[n - 1 or 114]}]] · [[__Quran|Index]] · [[{names[n % 114 + 1]}]] >>",
         "",
         f"> [!surah] {info['arabicname']}",
         "> " + " · ".join(dict.fromkeys([meta["englishName"], meta["englishNameTranslation"],
@@ -166,23 +310,39 @@ def surah_note(meta, info, texts, prev_name, next_name, bismillah):
         out += [f"# {a}", ""]
         if a == 1 or verses[a - 2]["juz"] != v["juz"]:
             out += [f"> [!juz] Juz {v['juz']}", ""]
+        if key in themes:
+            last, theme = themes[key]
+            out += [f"> [!theme] {'Ayah' if last == a else 'Ayahs'} {ayah_range(a, last)}", f"> {theme}", ""]
         arabic = one_line(texts["ar"][key])
         if not re.search(r"[٠-٩]$", arabic):  # ayah-end marker; the Hafs font draws it as the ornament
-            arabic += "\u00a0" + str(a).translate(ARABIC_DIGITS)
-        out += [f"> [!ayah] {a} · [▶ Alafasy]({AYAH_AUDIO.format(s=n, a=a)})",
-                f"> {arabic}", "", f"^ar-{n}-{a}", ""]
+            arabic += " " + str(a).translate(ARABIC_DIGITS)
+        title = f"{a} · [▶ Alafasy]({AYAH_AUDIO.format(s=n, a=a)})"
+        if a in tafsir_heading:
+            title += f" · [[{name} (Ibn Kathir)#{tafsir_heading[a]}|Ibn Kathir]]"
+        out += [f"> [!ayah] {title}", f"> {arabic}", "", f"^ar-{n}-{a}", ""]
         out += [f"*{one_line(texts['trans'][key])}* ^trans-{n}-{a}", ""]
-        for prefix, label, _, _ in TRANSLATIONS:
+        for prefix, label in TRANSLATIONS:
             out += [f"**{label}:** {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
-    return name, "\n".join(out).rstrip() + "\n"
+        if "jalalayn" in texts:
+            out += ["> [!tafsir]- Jalalayn", f"> {one_line(texts['jalalayn'][key])}", "", f"^jalalayn-{n}-{a}", ""]
+    return name + ".md", "\n".join(out).rstrip() + "\n"
+
+
+def tafsir_note(n, names, groups):
+    name = names[n]
+    out = ["---", f"surah: {yaml_str(f'[[{name}]]')}", "cssclasses:", "  - tafsir", "---", "",
+           f"<< [[{names[n - 1 or 114]} (Ibn Kathir)]] · [[{name}]] · [[{names[n % 114 + 1]} (Ibn Kathir)]] >>", ""]
+    for first, last, md in groups:
+        out += [f"# {ayah_range(first, last)}", "", md, ""]
+    return f"{name} (Ibn Kathir).md", "\n".join(out).rstrip() + "\n"
 
 
 INDEX_BASE = """filters:
   and:
-    - file.inFolder(this.file.folder)
+    - file.inFolder({quran})
     - 'Number != null'
 formulas:
-  notes: 'file.backlinks.length'
+  notes: 'file.backlinks.filter(!value.asFile().inFolder({quran}) && !value.asFile().inFolder({tafsir})).length'
 properties:
   file.name:
     displayName: Surah
@@ -222,7 +382,7 @@ views:
     name: Studied
     filters:
       and:
-        - 'file.backlinks.length > 0'
+        - 'formula.notes > 0'
     order:
       - Number
       - file.name
@@ -242,27 +402,32 @@ cssclasses:
 """
 
 
+def vault_path(folder):
+    """Path of folder relative to the vault root (the parent that holds .obsidian)."""
+    folder = folder.resolve()
+    for root in [folder, *folder.parents]:
+        if (root / ".obsidian").is_dir():
+            return folder.relative_to(root).as_posix()
+    raise SystemExit(f"{folder} is not inside an Obsidian vault (no .obsidian folder above it)")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", required=True, help="output folder, e.g. <vault>/References/Quran")
+    p.add_argument("--tafsir-out", help=f"Ibn Kathir folder (default: <out>/../{TAFSIR_FOLDER})")
     p.add_argument("--force", action="store_true", help="overwrite files that changed")
     p.add_argument("--cache", help="folder to cache downloads in")
-    p.add_argument("--qul", help="folder with QUL JSON downloads (see Sources above)")
+    p.add_argument("--qul", help="folder with QUL downloads, zipped or not (see Sources above)")
     args = p.parse_args(argv)
+    out = Path(args.out).expanduser()
+    tafsir_out = Path(args.tafsir_out).expanduser() if args.tafsir_out else out.parent / TAFSIR_FOLDER
+    out.mkdir(parents=True, exist_ok=True)
 
     metas = fetch_json(f"{ALQURAN}/meta", args.cache)["data"]["surahs"]["references"]
     infos = fetch_json(f"{FAWAZ}/info.min.json", args.cache)["chapters"]
-
-    texts = {ARABIC[0]: load_edition(ARABIC[1], ARABIC[2], args.cache),
-             TRANSLITERATION[0]: load_edition(TRANSLITERATION[1], TRANSLITERATION[2], args.cache)}
-    for prefix, _, source, edition in TRANSLATIONS:
-        texts[prefix] = load_edition(source, edition, args.cache)
-    if args.qul:
-        for prefix, fname in QUL_FILES.items():
-            path = Path(args.qul).expanduser() / f"{fname}.json"
-            if path.exists():
-                texts[prefix] = load_qul(path)
-                print(f"{prefix}: QUL ({path.name})")
+    texts = load_texts(args.qul, args.cache)
+    themes = load_themes(args.qul)
+    ibn_kathir = load_ibn_kathir(args.qul)
 
     # Every source must agree on the shape of every surah.
     errors = []
@@ -274,36 +439,43 @@ def main(argv=None):
             have = sum(1 for a in range(1, count + 1) if t.get((n, a)))
             if have != count:
                 errors.append(f"surah {n}: {prefix} has {have} of {count} ayahs")
+        if ibn_kathir:
+            covered = sorted(a for f, l, _ in ibn_kathir.get(n, []) for a in range(f, l + 1))
+            if covered != list(range(1, count + 1)):
+                errors.append(f"surah {n}: Ibn Kathir groups do not cover ayahs 1–{count} once")
+    for (s, a), (b, _) in themes.items():
+        if not 1 <= a <= b <= metas[s - 1]["numberOfAyahs"]:
+            errors.append(f"surah {s}: theme for ayahs {a}–{b} is out of range")
     if len(metas) != 114 or errors:
         sys.exit("sources disagree:\n  " + "\n  ".join(errors or ["surah count != 114"]))
 
-    bismillah = texts["ar"][(1, 1)]
-    out = Path(args.out).expanduser()
-    out.mkdir(parents=True, exist_ok=True)
+    bismillah = re.sub(r"\s*[٠-٩]+$", "", texts["ar"][(1, 1)])
+    names = {m["number"]: f"{m['number']}-{m['englishName']}" for m in metas}
     files = {}
-    for idx, (m, i) in enumerate(zip(metas, infos)):
-        prev_m, next_m = metas[idx - 1], metas[(idx + 1) % 114]
-        name, body = surah_note(m, i, texts,
-                                f"{prev_m['number']}-{prev_m['englishName']}",
-                                f"{next_m['number']}-{next_m['englishName']}", bismillah)
-        files[name + ".md"] = body
-    files["__Quran.md"] = INDEX_NOTE
-    files["__Quran.base"] = INDEX_BASE
+    for m, i in zip(metas, infos):
+        n = m["number"]
+        fname, body = surah_note(m, i, texts, themes, ibn_kathir.get(n, []), names, bismillah)
+        files[out / fname] = body
+        if ibn_kathir:
+            fname, body = tafsir_note(n, names, ibn_kathir[n])
+            files[tafsir_out / fname] = body
+    files[out / "__Quran.md"] = INDEX_NOTE
+    files[out / "__Quran.base"] = INDEX_BASE.format(quran=yaml_str(vault_path(out)),
+                                                    tafsir=yaml_str(vault_path(tafsir_out)))
 
     written, skipped = 0, []
-    for fname, body in files.items():
-        path = out / fname
+    for path, body in files.items():
         if path.exists():
-            old = path.read_text(encoding="utf-8")
-            if old == body:
+            if path.read_text(encoding="utf-8") == body:
                 continue
             if not args.force:
-                skipped.append(fname)
+                skipped.append(path.name)
                 continue
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(body)
         written += 1
-    print(f"wrote {written} files to {out}")
+    print(f"wrote {written} files to {out}" + (f" and {tafsir_out}" if ibn_kathir else ""))
     if skipped:
         print(f"{len(skipped)} existing files differ and were left alone (use --force): "
               + ", ".join(skipped[:10]) + (" ..." if len(skipped) > 10 else ""))

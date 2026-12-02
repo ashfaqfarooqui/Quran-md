@@ -52,3 +52,21 @@
 
 /* Smaller ayah headings in Quran notes */
 .quran h1 { font-size: 1.1em; margin-top: 1.6em; border-bottom: 1px solid var(--background-modifier-border); }
+
+/* Theme of a group of ayahs (QUL ayah themes) */
+.callout[data-callout="theme"] {
+  --callout-color: 120, 160, 120;
+  --callout-icon: lucide-tag;
+  font-size: 0.9em;
+}
+
+/* Jalalayn tafsir: folded by default, plain text */
+.callout[data-callout="tafsir"] {
+  --callout-color: 150, 150, 150;
+  --callout-icon: lucide-scroll-text;
+  font-size: 0.9em;
+}
+
+/* Ibn Kathir notes: ayah-range headings like the Quran notes */
+.tafsir h1 { font-size: 1.1em; margin-top: 1.6em; border-bottom: 1px solid var(--background-modifier-border); }
+.tafsir blockquote { font-style: italic; }

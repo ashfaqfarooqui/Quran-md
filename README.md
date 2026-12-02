@@ -1,20 +1,35 @@
 # Quran-md
 
 Generates one Obsidian note per surah of the Quran, with Arabic text,
-transliteration and four English translations, plus a CSS snippet that
+transliteration, five English translations, the Jalalayn tafsir and ayah themes.
+It also generates one Ibn Kathir tafsir note per surah and a CSS snippet that
 styles the notes.
 
 ## Run
 
 ```bash
-python quran_md/generateQuran.py --out <vault>/References/Quran --cache .cache
+python quran_md/generateQuran.py --out <vault>/References/Quran --qul ~/Downloads/quran --cache .cache
 ```
 
-Optional: `--qul <folder>` reads translations or Arabic text downloaded by hand
-from the [Quranic Universal Library](https://qul.tarteel.ai/resources) (free
-account needed), saved as `asad.json`, `pickthall.json`, `haleem.json`,
-`arberry.json`, `arabic.json` or `transliteration.json`. Missing files fall back
-to the sources below.
+`--qul <folder>` reads files downloaded by hand from the
+[Quranic Universal Library](https://qul.tarteel.ai/resources) (QUL; a free account
+is needed). Keep the `.zip` files as downloaded or extract them. The script finds
+them by name:
+
+| QUL resource | File name pattern |
+|---|---|
+| Quran script, QPC Hafs, ayah by ayah (JSON) | `qpc-hafs*.json` |
+| Pickthall, Abdel Haleem, Arberry, Yusuf Ali (simple JSON) | `*pickthall*`, `*haleem*`, `*arberry*`, `*yusufali*` `.json` |
+| Tafsir al-Jalalayn (JSON) | `*jalalayn*.json` |
+| Tafsir Ibn Kathir, English (JSON) | `*kathir*.json` |
+| Ayah themes (SQLite) | `ayah-themes*.db` |
+
+Without `--qul`, the translations and the Arabic text come from the online
+sources below, and Jalalayn, Ibn Kathir and the themes are left out.
+
+The Ibn Kathir notes go to `<out>/../Tafsir Ibn Kathir/` (change this with
+`--tafsir-out`). The output folder must be inside an Obsidian vault, because the
+index uses the folder's path in the vault.
 
 Existing files that would change are listed and left alone. Add `--force`
 to overwrite them. The generated files are not committed to this repository.
@@ -24,16 +39,23 @@ and turn it on in Settings → Appearance → CSS snippets.
 
 ## Note format
 
-- File names: `<number>-<name>.md`, e.g. `36-Yaseen.md`.
+- File names: `<number>-<name>.md`, e.g. `36-Yaseen.md`, and
+  `36-Yaseen (Ibn Kathir).md`.
 - Each ayah is a heading `# <ayah>`, so `[[36-Yaseen#5|Q36:5]]` links to Q36:5.
+  Ibn Kathir explains ayahs in groups, so its headings are ranges (`# 1–7`).
+- At the first ayah of each QUL theme there is a `[!theme]` callout with the
+  theme and its ayah range.
 - Each ayah has a link to Mishary Rashid Alafasy's recitation
-  ([everyayah.com](https://everyayah.com)); each surah has an audio player for
-  the full surah ([quranicaudio.com](https://quranicaudio.com)).
+  ([everyayah.com](https://everyayah.com)) and to its Ibn Kathir section. Each
+  surah has an audio player for the full surah
+  ([quranicaudio.com](https://quranicaudio.com)).
+- Jalalayn is a folded `[!tafsir]` callout under each ayah.
 - The index `__Quran.md` embeds `__Quran.base` (Obsidian Bases): all surahs,
-  grouped by revelation, and the surahs your notes link to.
+  grouped by revelation, and the surahs your notes link to ("Linked from" does
+  not count links from the generated notes).
 - Block IDs: `^<edition>-<surah>-<ayah>`, e.g. `![[36-Yaseen#^asad-36-1]]`.
   Editions: `ar` (Arabic), `trans` (transliteration), `asad`, `pickthall`,
-  `haleem`, `arberry`.
+  `haleem`, `arberry`, `yusufali`, `jalalayn`.
 
 `quran_md/migrate_block_ids.py <vault>` rewrites links that use the old block
 IDs (`^qAsad361`) to the new ones. It only prints the changes unless you add
@@ -43,11 +65,22 @@ IDs (`^qAsad361`) to the new ones. It only prints the changes unless you add
 
 | Text | Source |
 |---|---|
-| Arabic (KFGQPC Uthmani Hafs) | [fawazahmed0/quran-api](https://github.com/fawazahmed0/quran-api) |
-| Muhammad Asad, Pickthall, Arberry, transliteration | [alquran.cloud](https://alquran.cloud) |
-| Abdel Haleem | fawazahmed0/quran-api (verse-final punctuation is missing in this source) |
-| Juz, page and sajda data | fawazahmed0/quran-api |
+| Arabic (QPC Hafs) | QUL; fallback [fawazahmed0/quran-api](https://github.com/fawazahmed0/quran-api) |
+| Pickthall, Arberry, Yusuf Ali | QUL; fallback [alquran.cloud](https://alquran.cloud) |
+| Abdel Haleem | QUL; fallback fawazahmed0/quran-api (no verse-final punctuation) |
+| Muhammad Asad | alquran.cloud (QUL has the same text but drops "Sad." from 7:1) |
+| Transliteration | alquran.cloud (easier to read than the QUL one) |
+| Jalalayn, Ibn Kathir, ayah themes | QUL only |
+| Surah names, juz data | alquran.cloud, fawazahmed0/quran-api |
 | Font in `obsidian/quran.css` | KFGQPC HAFS Uthmanic Script, [King Fahd Glorious Quran Printing Complex](https://fonts.qurancomplex.gov.sa) |
 
-The translations are copyrighted by their publishers. This is why the
-generated notes are kept out of the repository.
+Corrections made while generating:
+- Asad: brackets from the scan, `(word]` and `[word)`, become `[word]`, and stray
+  `_` characters are removed (56 ayahs).
+- Abdel Haleem: a missing space after a full stop is added, e.g.
+  `Watchful.Neither` (9 ayahs).
+
+Known gaps in the QUL themes: no theme for 2:134, 40:61, 54:45–55 and 55:56–78.
+
+The translations and tafsirs are copyrighted by their publishers. This is why
+the generated notes are kept out of the repository.
