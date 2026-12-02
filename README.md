@@ -10,6 +10,12 @@ styles the notes.
 python quran_md/generateQuran.py --out <vault>/References/Quran --cache .cache
 ```
 
+Optional: `--qul <folder>` reads translations or Arabic text downloaded by hand
+from the [Quranic Universal Library](https://qul.tarteel.ai/resources) (free
+account needed), saved as `asad.json`, `pickthall.json`, `haleem.json`,
+`arberry.json`, `arabic.json` or `transliteration.json`. Missing files fall back
+to the sources below.
+
 Existing files that would change are listed and left alone. Add `--force`
 to overwrite them. The generated files are not committed to this repository.
 
@@ -20,6 +26,11 @@ and turn it on in Settings → Appearance → CSS snippets.
 
 - File names: `<number>-<name>.md`, e.g. `36-Yaseen.md`.
 - Each ayah is a heading `# <ayah>`, so `[[36-Yaseen#5|Q36:5]]` links to Q36:5.
+- Each ayah has a link to Mishary Rashid Alafasy's recitation
+  ([everyayah.com](https://everyayah.com)); each surah has an audio player for
+  the full surah ([quranicaudio.com](https://quranicaudio.com)).
+- The index `__Quran.md` embeds `__Quran.base` (Obsidian Bases): all surahs,
+  grouped by revelation, and the surahs your notes link to.
 - Block IDs: `^<edition>-<surah>-<ayah>`, e.g. `![[36-Yaseen#^asad-36-1]]`.
   Editions: `ar` (Arabic), `trans` (transliteration), `asad`, `pickthall`,
   `haleem`, `arberry`.

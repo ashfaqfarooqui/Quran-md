@@ -6,7 +6,11 @@ Each ayah gets:
   transliteration and four translations, each a paragraph with its own block ID:
   ^trans-36-1, ^asad-36-1, ^pickthall-36-1, ^haleem-36-1, ^arberry-36-1
 
-Sources
+Sources (first match wins)
+  QUL (--qul DIR)   Files downloaded by hand from https://qul.tarteel.ai/resources
+                    (needs a free account), saved as asad.json, pickthall.json,
+                    haleem.json, arberry.json, arabic.json, transliteration.json.
+                    Any file that is missing falls back to the sources below.
   alquran.cloud     Asad, Pickthall, Arberry, transliteration, surah names
   fawazahmed0       Arabic (KFGQPC Uthmani Hafs), Abdel Haleem, juz/page/sajda data
                     (https://github.com/fawazahmed0/quran-api)
@@ -15,12 +19,13 @@ has no equivalent. alquran.cloud's Arabic prepends the Bismillah to ayah 1,
 so it is not used for Arabic.
 
 Usage
-  python -m quran_md.generateQuran --out PATH [--force] [--cache DIR]
+  python quran_md/generateQuran.py --out PATH [--qul DIR] [--force] [--cache DIR]
 Without --force, files that already exist and would change are listed, not written.
 """
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -37,6 +42,13 @@ TRANSLATIONS = [
     ("arberry", "Arberry", "alquran", "en.arberry"),
 ]
 TRANSLITERATION = ("trans", "alquran", "en.transliteration")
+QUL_FILES = {"asad": "asad", "pickthall": "pickthall", "haleem": "haleem",
+             "arberry": "arberry", "ar": "arabic", "trans": "transliteration"}
+
+# Mishary Rashid Alafasy
+AYAH_AUDIO = "https://everyayah.com/data/Alafasy_128kbps/{s:03d}{a:03d}.mp3"
+SURAH_AUDIO = "https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/{s:03d}.mp3"
+ARABIC_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 ARABIC = ("ar", "fawaz", "ara-quranuthmanihaf")
 
 
@@ -71,16 +83,49 @@ def load_edition(source, edition, cache):
     return {(v["chapter"], v["verse"]): v["text"].strip() for v in data}
 
 
+def strip_html(text):
+    text = re.sub(r"<sup[^>]*>.*?</sup>", "", text)  # footnote markers
+    return re.sub(r"<[^>]+>", "", text)
+
+
+def load_qul(path):
+    """Read a QUL JSON download. Accepts the documented shapes:
+    {"36:1": "text"} or {"36:1": {"t": "text", ...}}, a list of rows with
+    verse_key/ayah_key and text, or {"36": {"1": ...}}."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    out = {}
+
+    def put(key, val):
+        if isinstance(val, dict):
+            val = val.get("t", val.get("text", ""))
+        if isinstance(val, list):  # chunk format: strings and {"type", "text"} parts
+            val = "".join(v if isinstance(v, str) else (v.get("text", "") if v.get("type") != "f" else "")
+                          for v in val)
+        sura, ayah = (int(x) for x in str(key).split(":")[:2])
+        out[(sura, ayah)] = strip_html(str(val)).strip()
+
+    if isinstance(data, dict) and any(":" in k for k in data):
+        for k, v in data.items():
+            put(k, v)
+    elif isinstance(data, dict):
+        for sk, verses in data.items():
+            for ak, v in (verses.items() if isinstance(verses, dict) else enumerate(verses, 1)):
+                put(f"{sk}:{ak}", v)
+    else:
+        for row in data:
+            key = row.get("verse_key") or row.get("ayah_key") or f"{row['sura']}:{row['ayah']}"
+            put(key, row)
+    if len(out) != 6236:
+        raise SystemExit(f"{path}: expected 6236 ayahs, found {len(out)}; unknown QUL format?")
+    return out
+
+
 def one_line(text):
     return " ".join(text.split())
 
 
 def yaml_str(s):
     return json.dumps(s, ensure_ascii=False)
-
-
-def tag_name(name):
-    return "".join(ch for ch in name if ch.isalnum() or ch in "-_")
 
 
 def surah_note(meta, info, texts, prev_name, next_name, bismillah):
@@ -100,8 +145,6 @@ def surah_note(meta, info, texts, prev_name, next_name, bismillah):
         f"Revelation: {meta['revelationType']}",
         f"Ayahs: {meta['numberOfAyahs']}",
         "Juz: [" + ", ".join(str(j) for j in juzs) + "]",
-        "tags:",
-        f"  - Quran/{tag_name(meta['englishName'])}",
         "cssclasses:",
         "  - quran",
         "---",
@@ -112,6 +155,8 @@ def surah_note(meta, info, texts, prev_name, next_name, bismillah):
         "> " + " · ".join(dict.fromkeys([meta["englishName"], meta["englishNameTranslation"],
                                         meta["revelationType"], f"{meta['numberOfAyahs']} ayahs"])),
         "",
+        f'<audio controls preload="none" src="{SURAH_AUDIO.format(s=n)}"></audio>',
+        "",
     ]
     if n not in (1, 9):
         out += ["> [!bismillah]", f"> {bismillah}", ""]
@@ -121,31 +166,80 @@ def surah_note(meta, info, texts, prev_name, next_name, bismillah):
         out += [f"# {a}", ""]
         if a == 1 or verses[a - 2]["juz"] != v["juz"]:
             out += [f"> [!juz] Juz {v['juz']}", ""]
-        out += [f"> [!ayah] {a}", f"> {one_line(texts['ar'][key])}", "", f"^ar-{n}-{a}", ""]
+        arabic = one_line(texts["ar"][key])
+        if not re.search(r"[٠-٩]$", arabic):  # ayah-end marker; the Hafs font draws it as the ornament
+            arabic += "\u00a0" + str(a).translate(ARABIC_DIGITS)
+        out += [f"> [!ayah] {a} · [▶ Alafasy]({AYAH_AUDIO.format(s=n, a=a)})",
+                f"> {arabic}", "", f"^ar-{n}-{a}", ""]
         out += [f"*{one_line(texts['trans'][key])}* ^trans-{n}-{a}", ""]
         for prefix, label, _, _ in TRANSLATIONS:
             out += [f"**{label}:** {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
     return name, "\n".join(out).rstrip() + "\n"
 
 
-def index_note(metas, infos):
-    out = [
-        "---",
-        "cssclasses:",
-        "  - quran",
-        "---",
-        "",
-        "| # | Surah | Arabic | Meaning | Ayahs | Revelation | Juz |",
-        "|---|---|---|---|---|---|---|",
-    ]
-    for m, i in zip(metas, infos):
-        juzs = sorted({v["juz"] for v in i["verses"]})
-        juz = str(juzs[0]) if len(juzs) == 1 else f"{juzs[0]}–{juzs[-1]}"
-        # "\\|" escapes the alias pipe inside a Markdown table
-        out.append(f"| {m['number']} | [[{m['number']}-{m['englishName']}\\|{m['englishName']}]] "
-                   f"| {i['arabicname']} | {m['englishNameTranslation']} | {m['numberOfAyahs']} "
-                   f"| {m['revelationType']} | {juz} |")
-    return "\n".join(out) + "\n"
+INDEX_BASE = """filters:
+  and:
+    - file.inFolder(this.file.folder)
+    - 'Number != null'
+formulas:
+  notes: 'file.backlinks.length'
+properties:
+  file.name:
+    displayName: Surah
+  Name:
+    displayName: Meaning
+  formula.notes:
+    displayName: Linked from
+views:
+  - type: table
+    name: All surahs
+    order:
+      - Number
+      - file.name
+      - Arabic
+      - Name
+      - Ayahs
+      - Revelation
+      - Juz
+      - formula.notes
+    sort:
+      - property: Number
+        direction: ASC
+  - type: table
+    name: By revelation
+    groupBy:
+      property: Revelation
+      direction: ASC
+    order:
+      - Number
+      - file.name
+      - Name
+      - Ayahs
+    sort:
+      - property: Number
+        direction: ASC
+  - type: table
+    name: Studied
+    filters:
+      and:
+        - 'file.backlinks.length > 0'
+    order:
+      - Number
+      - file.name
+      - Name
+      - formula.notes
+    sort:
+      - property: Number
+        direction: ASC
+"""
+
+INDEX_NOTE = """---
+cssclasses:
+  - quran
+---
+
+![[__Quran.base]]
+"""
 
 
 def main(argv=None):
@@ -153,6 +247,7 @@ def main(argv=None):
     p.add_argument("--out", required=True, help="output folder, e.g. <vault>/References/Quran")
     p.add_argument("--force", action="store_true", help="overwrite files that changed")
     p.add_argument("--cache", help="folder to cache downloads in")
+    p.add_argument("--qul", help="folder with QUL JSON downloads (see Sources above)")
     args = p.parse_args(argv)
 
     metas = fetch_json(f"{ALQURAN}/meta", args.cache)["data"]["surahs"]["references"]
@@ -162,6 +257,12 @@ def main(argv=None):
              TRANSLITERATION[0]: load_edition(TRANSLITERATION[1], TRANSLITERATION[2], args.cache)}
     for prefix, _, source, edition in TRANSLATIONS:
         texts[prefix] = load_edition(source, edition, args.cache)
+    if args.qul:
+        for prefix, fname in QUL_FILES.items():
+            path = Path(args.qul).expanduser() / f"{fname}.json"
+            if path.exists():
+                texts[prefix] = load_qul(path)
+                print(f"{prefix}: QUL ({path.name})")
 
     # Every source must agree on the shape of every surah.
     errors = []
@@ -186,7 +287,8 @@ def main(argv=None):
                                 f"{prev_m['number']}-{prev_m['englishName']}",
                                 f"{next_m['number']}-{next_m['englishName']}", bismillah)
         files[name + ".md"] = body
-    files["__Quran.md"] = index_note(metas, infos)
+    files["__Quran.md"] = INDEX_NOTE
+    files["__Quran.base"] = INDEX_BASE
 
     written, skipped = 0, []
     for fname, body in files.items():
