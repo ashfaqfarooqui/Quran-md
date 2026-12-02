@@ -72,7 +72,7 @@
 .callout[data-callout="bismillah"], .callout[data-callout="bismillah"] .callout-content,
 .callout[data-callout="surah"], .callout[data-callout="surah"] .callout-content { overflow: visible; }
 
-/* ---------- Ayah box: Arabic, audio, links ---------- */
+/* ---------- Ayah box: Arabic ---------- */
 .callout[data-callout="ayah"] {
   --callout-icon: none;
   background: var(--background-secondary);
@@ -99,9 +99,9 @@
 .callout[data-callout="ayah"] .callout-content { padding-top: 0; }
 .callout[data-callout="ayah"] .callout-content > :first-child { margin-top: 0; }
 .callout[data-callout="ayah"] .callout-content p { margin: 0 0 0.1em; }
-.callout[data-callout="ayah"] audio,
-.callout[data-callout="ayah"] .media-embed { display: block; width: 100%; direction: ltr; }
-.callout[data-callout="ayah"] audio { height: 2.2rem; margin-top: 0.3rem; }
+/* recitation: its own line below the ayah box */
+.quran audio, .quran .internal-embed.media-embed { display: block; width: 100%; }
+.quran .internal-embed.media-embed audio { height: 2.2rem; margin: 0 0 0.4rem; }
 /* sajda ayah: accent border */
 .callout[data-callout="ayah"][data-callout-metadata~="sajda"] {
   border: 2px solid var(--q-accent);
@@ -136,7 +136,7 @@
 .callout[data-callout="theme"] .callout-title { font-size: 0.85em; }
 .callout[data-callout="theme"] .callout-content p { margin: 0.1em 0; color: var(--text-muted); }
 
-/* ---------- Jalalayn: folded, plain ---------- */
+/* ---------- Jalalayn, Ibn Kathir: folded, plain ---------- */
 .callout[data-callout="tafsir"] {
   --callout-icon: lucide-scroll-text;
   --callout-color: 150, 150, 150;

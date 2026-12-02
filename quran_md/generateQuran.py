@@ -3,11 +3,12 @@
 Each ayah gets:
   # <ayah>                      heading, so [[36-Yaseen#5|Q36:5]] links work
   > [!theme]                    QUL ayah theme, at the first ayah of each theme
-  > [!ayah] Arabic text         QPC Hafs text, block ID ^ar-<surah>-<ayah>,
-                                with links to the Alafasy recitation and Ibn Kathir
+  > [!ayah] Arabic text         QPC Hafs text, block ID ^ar-<surah>-<ayah>
+  Alafasy recitation            below the Arabic, outside the callout
   transliteration and five translations, each a paragraph with its own block ID:
   ^trans-36-1, ^asad-36-1, ^pickthall-36-1, ^haleem-36-1, ^arberry-36-1, ^yusufali-36-1
   > [!tafsir]- Jalalayn         folded, block ID ^jalalayn-<surah>-<ayah>
+  > [!tafsir]- Ibn Kathir       folded, links to the ayah's section of the tafsir note
 
 Sources (first one found wins, per edition)
   QUL (--qul DIR)   Files downloaded by hand from https://qul.tarteel.ai/resources
@@ -362,19 +363,21 @@ def surah_note(meta, info, chapter, aliases, texts, themes, tafsir_groups, names
         title = [str(a)]
         if v.get("sajda"):
             title.append("۩ Sajda" + (" (obligatory)" if v["sajda"].get("obligatory") else ""))
-        if not audio_kbps:
-            title.append(f"[▶ Alafasy]({AYAH_AUDIO.format(kbps=128, s=n, a=a)})")
-        if a in tafsir_heading:
-            title.append(f"[[{name} (Ibn Kathir)#{tafsir_heading[a]}|Ibn Kathir]]")
-        out += [f"> [!ayah{'|sajda' if v.get('sajda') else ''}] {' · '.join(title)}", f"> {arabic}"]
+        out += [f"> [!ayah{'|sajda' if v.get('sajda') else ''}] {' · '.join(title)}", f"> {arabic}",
+                "", f"^ar-{n}-{a}", ""]
         if audio_kbps:
-            out += [">", f"> ![[{AUDIO_FILE.format(kbps=audio_kbps, s=n, a=a)}]]"]
-        out += ["", f"^ar-{n}-{a}", ""]
+            out += [f"![[{AUDIO_FILE.format(kbps=audio_kbps, s=n, a=a)}]]", ""]
+        else:
+            out += [f"[▶ Alafasy]({AYAH_AUDIO.format(kbps=128, s=n, a=a)})", ""]
         out += [f"*{one_line(texts['trans'][key])}* ^trans-{n}-{a}", ""]
         for prefix, lab in TRANSLATIONS:
             out += [f"{label(prefix, lab)} {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
         if "jalalayn" in texts:
             out += ["> [!tafsir]- Jalalayn", f"> {one_line(texts['jalalayn'][key])}", "", f"^jalalayn-{n}-{a}", ""]
+        if a in tafsir_heading:
+            r = tafsir_heading[a]
+            out += ["> [!tafsir]- Ibn Kathir",
+                    f"> [[{name} (Ibn Kathir)#{r}|Ibn Kathir on {'ayah' if '–' not in r else 'ayahs'} {r}]]", ""]
     return name + ".md", "\n".join(out).rstrip() + "\n"
 
 

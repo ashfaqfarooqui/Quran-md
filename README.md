@@ -33,7 +33,7 @@ index uses the folder's path in the vault.
 
 `--local-audio` downloads Mishary Rashid Alafasy's recitation of every ayah
 from [everyayah.com](https://everyayah.com) into `<out>/Audio/<surah>/`
-(`alafasy64-036001.mp3`) and embeds it in the ayah box, so it plays offline.
+(`alafasy64-036001.mp3`) and embeds it below the ayah box, so it plays offline.
 The default is 64 kbps, about 0.85 GB; `--audio-kbps 128` is about 1.7 GB. Files
 already there are not downloaded again, and if a download fails, no notes are
 written, so you can run the command again. Without `--local-audio`, the notes
