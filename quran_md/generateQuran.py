@@ -48,6 +48,7 @@ from urllib.request import Request, urlopen
 
 ALQURAN = "https://api.alquran.cloud/v1"
 FAWAZ = "https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1"
+QURAN_COM = "https://api.quran.com/api/v4"  # revelation order, name spellings
 
 # block-id prefix -> sources in order of preference: ("qul", file pattern) or (site, edition)
 SOURCES = {
@@ -278,24 +279,51 @@ def ayah_range(first, last):
     return str(first) if first == last else f"{first}–{last}"
 
 
-def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah, audio_kbps=None):
+ARTICLE = re.compile(r"^(?:al|an|ar|as|at|ad|adh|az|ash|ath)[- ]", re.I)
+
+
+def surah_aliases(n, meta, chapter):
+    """Spellings people use for the surah name: "Yaseen", "Ya-Sin", "Ya Sin", "Yā-Sīn",
+    "Fatir" for "Al-Fatir", each also as "Surah X"."""
+    names = []
+    for base in (meta["englishName"], chapter["name_simple"]):
+        for v in (base, base.replace("-", " ")):
+            names += [v, ARTICLE.sub("", v)]
+    names = [x for x in dict.fromkeys(names) if x]
+    return list(dict.fromkeys(names + [chapter["name_complex"]]
+            + [f"Surah {x}" for x in (meta["englishName"], chapter["name_simple"])] + [f"Q{n}"]))
+
+
+def ordinal(k):
+    return f"{k}{'th' if 10 <= k % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(k % 10, 'th')}"
+
+
+def label(prefix, text):
+    """Translation label as a span, so CSS can style it or hide one translation."""
+    return f'<span class="tr-label tr-{prefix}">{text}</span>'
+
+
+def surah_note(meta, info, chapter, aliases, texts, themes, tafsir_groups, names, bismillah, audio_kbps=None):
     n = meta["number"]
     name = names[n]
     verses = info["verses"]
     juzs = sorted({v["juz"] for v in verses})
+    pages = (verses[0]["page"], verses[-1]["page"])
+    sajdas = [v["verse"] for v in verses if v.get("sajda")]
     tafsir_heading = {a: ayah_range(f, l) for f, l, _ in tafsir_groups for a in range(f, l + 1)}
-    out = [
-        "---",
-        "aliases:",
-        f"  - {yaml_str(meta['englishName'])}",
-        f"  - Q{n}",
-        f"  - {yaml_str('Surah ' + meta['englishName'])}",
+    out = ["---", "aliases:"] + [f"  - {yaml_str(x)}" for x in aliases] + [
         f"Name: {yaml_str(meta['englishNameTranslation'])}",
         f"Arabic: {yaml_str(info['arabicname'])}",
         f"Number: {n}",
         f"Revelation: {meta['revelationType']}",
+        f"RevelationOrder: {chapter['revelation_order']}",
         f"Ayahs: {meta['numberOfAyahs']}",
-        "Juz: [" + ", ".join(str(j) for j in juzs) + "]",
+        f"Juz: {yaml_str(ayah_range(juzs[0], juzs[-1]))}",
+        f"Page: {yaml_str(ayah_range(*pages))}",
+    ]
+    if sajdas:
+        out.append(f"Sajda: {yaml_str(', '.join(map(str, sajdas)))}")
+    out += [
         "cssclasses:",
         "  - quran",
         "---",
@@ -303,38 +331,48 @@ def surah_note(meta, info, texts, themes, tafsir_groups, names, bismillah, audio
         f"<< [[{names[n - 1 or 114]}]] · [[__Quran|Index]] · [[{names[n % 114 + 1]}]] >>",
         "",
         f"> [!surah] {info['arabicname']}",
-        "> " + " · ".join(dict.fromkeys([meta["englishName"], meta["englishNameTranslation"],
-                                        meta["revelationType"], f"{meta['numberOfAyahs']} ayahs"])),
+        "> **" + " · ".join(dict.fromkeys([meta["englishName"], meta["englishNameTranslation"]])) + "** · "
+        + " · ".join([meta["revelationType"],
+            f"{meta['numberOfAyahs']} ayahs", f"revealed {ordinal(chapter['revelation_order'])}",
+            f"page {ayah_range(*pages)}"]),
         "",
         f'<audio controls preload="none" src="{SURAH_AUDIO.format(s=n)}"></audio>',
         "",
     ]
     if n not in (1, 9):
         out += ["> [!bismillah]", f"> {bismillah}", ""]
-    for v in verses:
+    for i, v in enumerate(verses):
         a = v["verse"]
         key = (n, a)
         out += [f"# {a}", ""]
-        if a == 1 or verses[a - 2]["juz"] != v["juz"]:
-            out += [f"> [!juz] Juz {v['juz']}", ""]
+        prev = verses[i - 1] if i else None
+        marks = []
+        if not prev or prev["juz"] != v["juz"]:
+            marks.append(f"Juz {v['juz']}")
+        if not prev or prev["page"] != v["page"]:
+            marks.append(f"Page {v['page']}")
+        if marks:
+            out += [f"> [!marker] {' · '.join(marks)}", ""]
         if key in themes:
             last, theme = themes[key]
             out += [f"> [!theme] {'Ayah' if last == a else 'Ayahs'} {ayah_range(a, last)}", f"> {theme}", ""]
         arabic = one_line(texts["ar"][key])
         if not re.search(r"[٠-٩]$", arabic):  # ayah-end marker; the Hafs font draws it as the ornament
-            arabic += " " + str(a).translate(ARABIC_DIGITS)
-        title = str(a)
+            arabic += "\u00a0" + str(a).translate(ARABIC_DIGITS)
+        title = [str(a)]
+        if v.get("sajda"):
+            title.append("۩ Sajda" + (" (obligatory)" if v["sajda"].get("obligatory") else ""))
         if not audio_kbps:
-            title += f" · [▶ Alafasy]({AYAH_AUDIO.format(kbps=128, s=n, a=a)})"
+            title.append(f"[▶ Alafasy]({AYAH_AUDIO.format(kbps=128, s=n, a=a)})")
         if a in tafsir_heading:
-            title += f" · [[{name} (Ibn Kathir)#{tafsir_heading[a]}|Ibn Kathir]]"
-        out += [f"> [!ayah] {title}"]
+            title.append(f"[[{name} (Ibn Kathir)#{tafsir_heading[a]}|Ibn Kathir]]")
+        out += [f"> [!ayah{'|sajda' if v.get('sajda') else ''}] {' · '.join(title)}", f"> {arabic}"]
         if audio_kbps:
-            out += [f"> ![[{AUDIO_FILE.format(kbps=audio_kbps, s=n, a=a)}]]", ">"]
-        out += [f"> {arabic}", "", f"^ar-{n}-{a}", ""]
+            out += [">", f"> ![[{AUDIO_FILE.format(kbps=audio_kbps, s=n, a=a)}]]"]
+        out += ["", f"^ar-{n}-{a}", ""]
         out += [f"*{one_line(texts['trans'][key])}* ^trans-{n}-{a}", ""]
-        for prefix, label in TRANSLATIONS:
-            out += [f"**{label}:** {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
+        for prefix, lab in TRANSLATIONS:
+            out += [f"{label(prefix, lab)} {one_line(texts[prefix][key])} ^{prefix}-{n}-{a}", ""]
         if "jalalayn" in texts:
             out += ["> [!tafsir]- Jalalayn", f"> {one_line(texts['jalalayn'][key])}", "", f"^jalalayn-{n}-{a}", ""]
     return name + ".md", "\n".join(out).rstrip() + "\n"
@@ -358,10 +396,12 @@ formulas:
 properties:
   file.name:
     displayName: Surah
-  Name:
+  note.Name:
     displayName: Meaning
   formula.notes:
     displayName: Linked from
+  note.RevelationOrder:
+    displayName: Revealed
 views:
   - type: table
     name: All surahs
@@ -372,7 +412,9 @@ views:
       - Name
       - Ayahs
       - Revelation
+      - RevelationOrder
       - Juz
+      - Page
       - formula.notes
     sort:
       - property: Number
@@ -389,6 +431,19 @@ views:
       - Ayahs
     sort:
       - property: Number
+        direction: ASC
+  - type: table
+    name: Revelation order
+    order:
+      - RevelationOrder
+      - file.name
+      - Arabic
+      - Name
+      - Revelation
+      - Ayahs
+      - formula.notes
+    sort:
+      - property: RevelationOrder
         direction: ASC
   - type: table
     name: Studied
@@ -450,6 +505,17 @@ def download_audio(folder, kbps, counts, workers=8):
     return failed
 
 
+ORDER_NOTE = """---
+cssclasses:
+  - quran
+---
+
+The surahs in the order they were revealed (order as given by Quran.com).
+
+![[__Quran.base#Revelation order]]
+"""
+
+
 def vault_path(folder):
     """Path of folder relative to the vault root (the parent that holds .obsidian)."""
     folder = folder.resolve()
@@ -477,6 +543,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
 
     metas = fetch_json(f"{ALQURAN}/meta", args.cache)["data"]["surahs"]["references"]
+    chapters = {c["id"]: c for c in fetch_json(f"{QURAN_COM}/chapters?language=en", args.cache)["chapters"]}
     infos = fetch_json(f"{FAWAZ}/info.min.json", args.cache)["chapters"]
     texts = load_texts(args.qul, args.cache)
     themes = load_themes(args.qul)
@@ -513,15 +580,23 @@ def main(argv=None):
 
     bismillah = re.sub(r"\s*[٠-٩]+$", "", texts["ar"][(1, 1)])
     names = {m["number"]: f"{m['number']}-{m['englishName']}" for m in metas}
+    # an alias that two surahs share (e.g. after dropping "Al-") would be ambiguous: drop it
+    aliases = {n: surah_aliases(n, m, chapters[n]) for n, m in zip(names, metas)}
+    owners = {}
+    for n, al in aliases.items():
+        for x in al:
+            owners.setdefault(x.lower(), set()).add(n)
+    aliases = {n: [x for x in al if len(owners[x.lower()]) == 1] for n, al in aliases.items()}
     files = {}
     for m, i in zip(metas, infos):
         n = m["number"]
-        fname, body = surah_note(m, i, texts, themes, ibn_kathir.get(n, []), names, bismillah, audio_kbps)
+        fname, body = surah_note(m, i, chapters[n], aliases[n], texts, themes, ibn_kathir.get(n, []), names, bismillah, audio_kbps)
         files[out / fname] = body
         if ibn_kathir:
             fname, body = tafsir_note(n, names, ibn_kathir[n])
             files[tafsir_out / fname] = body
     files[out / "__Quran.md"] = INDEX_NOTE
+    files[out / "__Revelation order.md"] = ORDER_NOTE
     files[out / "__Quran.base"] = INDEX_BASE.format(quran=yaml_str(vault_path(out)),
                                                     tafsir=yaml_str(vault_path(tafsir_out)))
 

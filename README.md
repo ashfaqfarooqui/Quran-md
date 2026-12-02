@@ -51,6 +51,15 @@ and turn it on in Settings → Appearance → CSS snippets.
   `36-Yaseen (Ibn Kathir).md`.
 - Each ayah is a heading `# <ayah>`, so `[[36-Yaseen#5|Q36:5]]` links to Q36:5.
   Ibn Kathir explains ayahs in groups, so its headings are ranges (`# 1–7`).
+- Properties: aliases (common spellings: `Yaseen`, `Ya-Sin`, `Ya Sin`, `Fatir`
+  for `Faatir`, `Surah …`, `Q36`; an alias two surahs would share is dropped),
+  meaning, Arabic name, Meccan or Medinan, revelation order, ayahs, juz, mushaf
+  pages and sajda ayahs. Aliases help search and link suggestions, but Obsidian
+  does not resolve `[[Fatir]]` to the file.
+- A small marker shows where each juz and each page of the Madani mushaf starts.
+  Sajda ayahs have a highlighted box and a "۩ Sajda" label.
+- Translation labels are `<span class="tr-label tr-asad">` and so on, so CSS can
+  style them or hide one translation, e.g. `.quran p:has(> .tr-yusufali) { display: none; }`.
 - At the first ayah of each QUL theme there is a `[!theme]` callout with the
   theme and its ayah range.
 - Each ayah has a link to Mishary Rashid Alafasy's recitation, or a local player with `--local-audio`
@@ -59,7 +68,8 @@ and turn it on in Settings → Appearance → CSS snippets.
   ([quranicaudio.com](https://quranicaudio.com)).
 - Jalalayn is a folded `[!tafsir]` callout under each ayah.
 - The index `__Quran.md` embeds `__Quran.base` (Obsidian Bases): all surahs,
-  grouped by revelation, and the surahs your notes link to ("Linked from" does
+  grouped by revelation, in revelation order (also on its own page,
+  `__Revelation order.md`), and the surahs your notes link to ("Linked from" does
   not count links from the generated notes).
 - Block IDs: `^<edition>-<surah>-<ayah>`, e.g. `![[36-Yaseen#^asad-36-1]]`.
   Editions: `ar` (Arabic), `trans` (transliteration), `asad`, `pickthall`,
@@ -79,7 +89,8 @@ IDs (`^qAsad361`) to the new ones. It only prints the changes unless you add
 | Muhammad Asad | alquran.cloud (QUL has the same text but drops "Sad." from 7:1) |
 | Transliteration | alquran.cloud (easier to read than the QUL one) |
 | Jalalayn, Ibn Kathir, ayah themes | QUL only |
-| Surah names, juz data | alquran.cloud, fawazahmed0/quran-api |
+| Surah names, juz, page and sajda data | alquran.cloud, fawazahmed0/quran-api |
+| Revelation order, name spellings | [Quran.com API](https://api.quran.com/api/v4/chapters) |
 | Font in `obsidian/quran.css` | KFGQPC HAFS Uthmanic Script, [King Fahd Glorious Quran Printing Complex](https://fonts.qurancomplex.gov.sa) |
 
 Corrections made while generating:

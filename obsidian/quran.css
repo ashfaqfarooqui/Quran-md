@@ -1,7 +1,8 @@
-/* Quran-md: styling for the generated surah notes.
+/* Quran-md: styling for the generated surah and tafsir notes.
    Font: KFGQPC HAFS Uthmanic Script (King Fahd Glorious Quran Printing Complex,
    https://fonts.qurancomplex.gov.sa), embedded so it works offline and on mobile.
-   Callout styling follows https://help.obsidian.md/callouts. */
+   Callout styling follows https://help.obsidian.md/callouts.
+   Works in reading view and live preview; colours come from the active theme. */
 
 @font-face {
   font-family: "KFGQPC Hafs";
@@ -9,68 +10,205 @@
   font-display: swap;
 }
 
-.callout[data-callout="ayah"],
-.callout[data-callout="bismillah"],
-.callout[data-callout="surah"] {
-  --callout-color: var(--color-accent-rgb, 165, 140, 248);
-  --callout-icon: lucide-book-open;
+.quran, .tafsir {
+  --q-accent: var(--color-accent);
+  --q-muted: var(--text-faint);
+  --q-arabic: "KFGQPC Hafs", "Amiri Quran", "Scheherazade New", serif;
 }
 
-/* Arabic ayah: right to left, large Quran font, no icon */
-.callout[data-callout="ayah"] { padding: 0.6em 1em; margin: 0.4em 0 0.8em; }
-.callout[data-callout="ayah"] .callout-title { font-size: 0.75em; opacity: 0.6; }
+/* ---------- Surah header: framed banner ---------- */
+.callout[data-callout="surah"] {
+  --callout-icon: none;
+  background: none;
+  border: 3px double var(--q-accent);
+  border-radius: 14px;
+  padding: 1.2em 1em 1em;
+  margin: 0.5em 0 1em;
+  position: relative;
+  text-align: center;
+}
+.callout[data-callout="surah"]::before,
+.callout[data-callout="surah"]::after {
+  content: "۞";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--q-accent);
+  font-size: 1.4em;
+  opacity: 0.8;
+}
+.callout[data-callout="surah"]::before { left: 0.5em; }
+.callout[data-callout="surah"]::after { right: 0.5em; }
+.callout[data-callout="surah"] .callout-icon { display: none; }
+.callout[data-callout="surah"] .callout-title {
+  justify-content: center;
+  font-family: var(--q-arabic);
+  font-size: 2.4em;
+  line-height: 1.6;
+  color: var(--q-accent);
+}
+.callout[data-callout="surah"] .callout-title-inner { font-weight: normal; }
+.callout[data-callout="surah"] .callout-content {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  padding: 0 1.5em;
+}
+.callout[data-callout="surah"] .callout-content p { margin: 0; }
+
+/* ---------- Bismillah ---------- */
+.callout[data-callout="bismillah"] {
+  background: none;
+  border: none;
+  padding: 0.2em 0 0.6em;
+}
+.callout[data-callout="bismillah"] .callout-title { display: none; }
+.callout[data-callout="bismillah"] .callout-content {
+  text-align: center;
+  font-family: var(--q-arabic);
+  font-size: 2.1em;
+  color: var(--text-normal);
+}
+.callout[data-callout="bismillah"] .callout-content p { margin: 0; }
+.callout[data-callout="bismillah"], .callout[data-callout="bismillah"] .callout-content,
+.callout[data-callout="surah"], .callout[data-callout="surah"] .callout-content { overflow: visible; }
+
+/* ---------- Ayah box: Arabic, audio, links ---------- */
+.callout[data-callout="ayah"] {
+  --callout-icon: none;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 0.5em 1em 0.6em;
+  margin: 0.2em 0 0.8em;
+}
 .callout[data-callout="ayah"] .callout-icon { display: none; }
+.callout[data-callout="ayah"] .callout-title {
+  font-size: 0.75em;
+  font-weight: normal;
+  color: var(--q-muted);
+  gap: 0;
+}
+.callout[data-callout="ayah"] .callout-title-inner { font-weight: normal; }
 .callout[data-callout="ayah"] .callout-content {
   direction: rtl;
   text-align: right;
-  font-family: "KFGQPC Hafs", "Amiri Quran", "Scheherazade New", serif;
+  font-family: var(--q-arabic);
   font-size: 1.9em;
-  line-height: 2.1;
+  line-height: 1.9;
+}
+.callout[data-callout="ayah"] .callout-content { padding-top: 0; }
+.callout[data-callout="ayah"] .callout-content > :first-child { margin-top: 0; }
+.callout[data-callout="ayah"] .callout-content p { margin: 0 0 0.1em; }
+.callout[data-callout="ayah"] audio,
+.callout[data-callout="ayah"] .media-embed { display: block; width: 100%; direction: ltr; }
+.callout[data-callout="ayah"] audio { height: 2.2rem; margin-top: 0.3rem; }
+/* sajda ayah: accent border */
+.callout[data-callout="ayah"][data-callout-metadata~="sajda"] {
+  border: 2px solid var(--q-accent);
 }
 
-/* Bismillah and surah header: centred */
-.callout[data-callout="bismillah"] .callout-title,
-.callout[data-callout="surah"] .callout-icon { display: none; }
-.callout[data-callout="bismillah"] .callout-content,
-.callout[data-callout="surah"] .callout-title {
-  justify-content: center;
-  text-align: center;
-  font-family: "KFGQPC Hafs", "Amiri Quran", serif;
-  font-size: 2em;
-}
-.callout[data-callout="surah"] .callout-content { text-align: center; opacity: 0.75; }
-
-/* Juz marker: a small label, not a box */
-.callout[data-callout="juz"] {
+/* ---------- Small markers: juz/page, theme ---------- */
+.callout[data-callout="marker"] {
   --callout-icon: lucide-bookmark;
   background: none;
   border: none;
-  padding: 0;
-  font-size: 0.8em;
-  opacity: 0.7;
+  border-top: 1px dashed var(--background-modifier-border);
+  border-radius: 0;
+  padding: 0.3em 0 0;
+  margin: 0.2em 0;
+  font-size: 0.75em;
+  color: var(--q-muted);
 }
+.callout[data-callout="marker"] .callout-title { color: var(--q-muted); justify-content: flex-end; gap: 0.3em; }
+.callout[data-callout="marker"] .callout-title-inner { font-weight: normal; }
 
-/* Smaller ayah headings in Quran notes */
-.quran h1 { font-size: 1.1em; margin-top: 1.6em; border-bottom: 1px solid var(--background-modifier-border); }
-
-/* Theme of a group of ayahs (QUL ayah themes) */
 .callout[data-callout="theme"] {
-  --callout-color: 120, 160, 120;
   --callout-icon: lucide-tag;
-  font-size: 0.9em;
+  --callout-color: var(--color-green-rgb, 120, 160, 120);
+  background: none;
+  border: none;
+  border-left: 3px solid rgb(var(--callout-color));
+  border-radius: 0;
+  padding: 0.1em 0.8em;
+  margin: 0.4em 0;
+  font-size: 0.85em;
 }
+.callout[data-callout="theme"] .callout-title { font-size: 0.85em; }
+.callout[data-callout="theme"] .callout-content p { margin: 0.1em 0; color: var(--text-muted); }
 
-/* Jalalayn tafsir: folded by default, plain text */
+/* ---------- Jalalayn: folded, plain ---------- */
 .callout[data-callout="tafsir"] {
-  --callout-color: 150, 150, 150;
   --callout-icon: lucide-scroll-text;
-  font-size: 0.9em;
+  --callout-color: 150, 150, 150;
+  background: none;
+  border: none;
+  padding: 0.1em 0;
+  margin: 0.2em 0 0.4em;
+  font-size: 0.85em;
 }
+.callout[data-callout="tafsir"] .callout-title { color: var(--q-muted); font-weight: normal; }
+.callout[data-callout="tafsir"] .callout-title-inner { font-weight: normal; }
 
-/* Ibn Kathir notes: ayah-range headings like the Quran notes */
-.tafsir h1 { font-size: 1.1em; margin-top: 1.6em; border-bottom: 1px solid var(--background-modifier-border); }
+/* ---------- Translations: quiet labels ---------- */
+.quran .tr-label {
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+  font-size: 0.8em;
+  color: var(--q-muted);
+  margin-right: 0.4em;
+}
+.quran .tr-label::after { content: ""; }
+.quran p:has(> .tr-label) { margin: 0.35em 0; line-height: 1.55; }
+/* transliteration */
+.quran p > em:only-child, .quran .cm-em { color: var(--text-muted); }
+/* To hide a translation everywhere, add e.g.:  .quran p:has(> .tr-yusufali) { display: none; } */
+
+/* Better Word Count's per-heading counts: noise on one-ayah sections */
+.quran .bwc-section-count { display: none; }
+
+/* Asad's [interpolations] are plain text, not links, in live preview */
+.quran .cm-hmd-barelink, .quran .cm-hmd-barelink.cm-link, .quran .cm-formatting-link:not(.cm-formatting-link-start):not(.cm-formatting-link-end) { color: inherit; text-decoration: none; }
+
+/* Block IDs (^asad-36-1) in live preview: keep but fade */
+.quran .cm-blockid { opacity: 0.25; font-size: 0.7em; }
+
+/* ---------- Ayah number headings: a centred divider  ──── 1 ──── ---------- */
+.quran { --h1-size: 1em; --h1-weight: 600; --h1-line-height: 1.4; }
+.quran.markdown-rendered h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  margin: 1.6em 0 0.4em;
+  color: var(--q-accent);
+  font-variant-numeric: lining-nums;
+  border: none;
+}
+.quran.markdown-rendered h1::before,
+.quran.markdown-rendered h1::after {
+  content: "";
+  flex: 1;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.quran .HyperMD-header-1 {
+  text-align: center;
+  padding-top: 1em !important;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.quran .HyperMD-header-1 .cm-header-1 { color: var(--q-accent); font-variant-numeric: lining-nums; }
+
+/* ---------- Index tables (Bases): Arabic names in the Quran font ---------- */
+.bases-td[data-property="note.Arabic"] .bases-table-cell { font-family: var(--q-arabic, "KFGQPC Hafs", serif); font-size: 1.15em; }
+
+/* ---------- Ibn Kathir notes ---------- */
+.tafsir.markdown-rendered h1, .tafsir .HyperMD-header-1 {
+  font-size: 1.1em;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
 .tafsir blockquote { font-style: italic; }
 
-/* Local ayah audio (--local-audio): a slim player above the Arabic text */
-.callout[data-callout="ayah"] audio { width: 100%; height: 2em; direction: ltr; }
-.callout[data-callout="ayah"] .internal-embed.media-embed { display: block; margin-bottom: 0.3em; }
+/* ---------- Narrow screens ---------- */
+@media (max-width: 600px) {
+  .callout[data-callout="ayah"] .callout-content { font-size: 1.6em; line-height: 2; }
+  .callout[data-callout="surah"] .callout-title { font-size: 1.9em; }
+  .callout[data-callout="bismillah"] .callout-content { font-size: 1.7em; }
+}
