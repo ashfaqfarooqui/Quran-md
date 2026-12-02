@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "quran-md"
 version = "0.1.0"
-description = ""
+description = "Generate Obsidian notes for the Quran"
 authors = ["Ashfaq Farooqui <ashfaq@ashfaqfarooqui.me>"]
 readme = "README.md"
 packages = [{include = "quran_md"}]
@@ -9,6 +9,9 @@ packages = [{include = "quran_md"}]
 [tool.poetry.dependencies]
 python = "^3.10"
 
+
+[tool.poetry.scripts]
+quran-md = "quran_md.generateQuran:main"
 
 [build-system]
 requires = ["poetry-core"]
